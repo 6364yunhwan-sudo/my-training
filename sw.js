@@ -1,6 +1,6 @@
 const prefix = 'my-training-' + self.registration.scope + '-';
-const cacheName = prefix + 'v1';
-const files = ['./', './index.html', './app.mjs', './model.mjs', './store.mjs', './backup.mjs',
+const cacheName = prefix + 'v2';
+const files = ['./', './index.html', './app.mjs', './model.mjs', './store.mjs', './backup.mjs', './guides.mjs',
   './style.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const assets = new Set(files.map(file => new URL(file, self.registration.scope).href));
 

@@ -70,3 +70,9 @@ strong { overflow-wrap:anywhere }
   .local-label { display:none }
 }
 @media (max-width:620px) { .grid { grid-template-columns:1fr } .week { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+.set-overview { align-items:stretch; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.set-overview > div { display:grid; gap:.15rem; padding:.6rem; background:var(--sunken); border-radius:8px }
+.volume-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.volume-table th,.volume-table td { padding:.55rem .35rem; border-bottom:1px solid var(--line); text-align:left }
+.volume-table td,.volume-table th:not(:first-child) { text-align:right }
+.text-link { text-decoration:underline; text-underline-offset:.2em }

@@ -34,7 +34,9 @@ function workout(item) {
     integer(item.started,0,8640000000000000) && optional(item.ended,value => integer(value,item.started,8640000000000000)) &&
     optional(item.restUntil,value => integer(value,0,8640000000000000)) &&
     optional(item.fatigue,value => integer(value,1,10)) && bool(item.pain) && string(item.note) &&
-    collection(item.rows,row => target(row) && identifier(row.sourceId) && isRecord(row.exercise) &&
+    collection(item.rows,row => target(row) &&
+      (row.plannedSets === undefined || integer(row.plannedSets,0,50)) &&
+      (row.unloggedSets === undefined || integer(row.unloggedSets,0,50)) && identifier(row.sourceId) && isRecord(row.exercise) &&
       row.exercise.id === row.exerciseId && exercise(row.exercise) && bool(row.pain) && string(row.condition) &&
       isRecord(row.draft) && Object.entries(row.draft).every(([key,value]) =>
         ['weight','reps','rir','type'].includes(key) && string(value,12)) && collection(row.logs,set));

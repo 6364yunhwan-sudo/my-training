@@ -35,6 +35,9 @@ export const fresh = () => ({
   settings: { theme: 'dark', rest: 120, fatigue: 8, rir: 2, repeats: 2, increase: false, increment: null },
 });
 
+export const plannedSets = row => row.plannedSets ?? row.sets;
+export const workCount = row => work(row).length + (row.unloggedSets ?? 0);
+
 export function comparable(state, session, row) {
   return state.sessions.filter(item => item.ended && item.id !== session.id && item.routineId === session.routineId)
     .toSorted((a, b) => b.started - a.started)
@@ -42,7 +45,7 @@ export function comparable(state, session, row) {
       (!session.routineId || old.sourceId === row.sourceId) && old.exercise.method === row.exercise.method &&
       old.exercise.unilateral === row.exercise.unilateral && old.condition === row.condition)
       .map(old => ({ session: item, row: old })))
-    .filter(item => item.row.logs.some(log => log.type !== 'warmup') || item.row.pain);
+    .filter(item => workCount(item.row) || item.row.pain || item.session.pain);
 }
 
 const work = row => row.logs.filter(set => set.type !== 'warmup');
@@ -62,16 +65,20 @@ export function recommend(state, session, row) {
   if (session.fatigue >= state.settings.fatigue) {
     return result('운동량 감소 또는 휴식', `오늘 피로도 ${session.fatigue}/10이 설정 기준에 도달했습니다.`);
   }
-  if (!sets.length) return result('기준 기록 남기기', '같은 종목과 동작 조건의 작업세트를 먼저 기록해 주세요.');
+  if (plannedSets(row) === 0) return result('오늘은 건너뛰기', '오늘 계획을 0세트로 설정했습니다.');
+  if (latest?.row.unloggedSets) {
+    return result('증량 판단 보류', '세트 수만 입력한 기록에는 반복 횟수와 여유 반복이 없어 강도 비교에서 제외합니다.');
+  }
+  if (!sets.length) return result('기준 기록 남기기', '같은 종목과 동작 조건에서 본운동을 먼저 기록해 주세요.');
   if (!row.min || !row.max) return result('목표 범위 미설정', '직전 작업세트는 아래에서 확인할 수 있습니다. 목표 반복 범위를 설정하면 진행 수준을 비교할 수 있습니다.');
   const prior = history.slice(0, 3).map(item => work(item.row));
-  const sameEffort = prior.length === 3 && prior.every(attempt =>
-    attempt.length === row.sets && uniformLoad(attempt) &&
+  const sameEffort = prior.length === 3 && !history.slice(0,3).some(item => item.row.unloggedSets) && prior.every(attempt =>
+    attempt.length === plannedSets(row) && uniformLoad(attempt) &&
     attempt[0].weight === sets[0].weight && attempt.every((set, i) => set.rir != null && sets[i].rir === set.rir));
   if (sameEffort && totalReps(prior[0]) < totalReps(prior[1]) && totalReps(prior[1]) < totalReps(prior[2])) {
     return result('운동량 감소 또는 휴식 검토', '같은 기록 조건에서 최근 세 번의 전체 반복 합계가 연속으로 감소했습니다. 회복 상태를 확인하세요.');
   }
-  if (sets.length !== row.sets || sets.some(set => set.rir == null || set.weight == null) || !uniformLoad(sets)) {
+  if (sets.length !== plannedSets(row) || sets.some(set => set.rir == null || set.weight == null) || !uniformLoad(sets)) {
     return result('현재 목표 유지 · 근거 부족', '계획된 작업세트 수, 동일한 중량, 세트별 RIR이 모두 갖춰지면 진행을 평가할 수 있습니다.');
   }
   if (sets.some(set => set.reps < row.min || set.rir < state.settings.rir)) {
@@ -83,8 +90,8 @@ export function recommend(state, session, row) {
   const eligible = history.slice(0, state.settings.repeats);
   const confirmed = eligible.length === state.settings.repeats && eligible.every(item => {
     const attempt = work(item.row);
-    return !item.session.pain && !item.row.pain && item.session.fatigue != null &&
-      item.session.fatigue < state.settings.fatigue && attempt.length === row.sets &&
+    return !item.session.pain && !item.row.pain && !item.row.unloggedSets && item.session.fatigue != null &&
+      item.session.fatigue < state.settings.fatigue && attempt.length === plannedSets(row) &&
       attempt.every(set => set.weight === sets[0].weight && set.reps >= row.max &&
         set.rir != null && set.rir >= state.settings.rir);
   });

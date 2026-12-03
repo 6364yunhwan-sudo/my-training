@@ -1,6 +1,7 @@
-import { DAYS, METHODS, comparable, dateKey, id, recommend } from './model.mjs';
+import { DAYS, METHODS, comparable, dateKey, id, plannedSets, recommend, workCount } from './model.mjs';
 import { load, save } from './store.mjs';
 import { readBackup } from './backup.mjs';
+import { exerciseGuide, rirReference, volumeReference, weeklyMuscleSets } from './guides.mjs';
 
 const main = document.querySelector('main');
 const nav = document.querySelector('nav');
@@ -28,7 +29,7 @@ const options = (entries, selected) => entries.map(([value, label]) =>
   `<option value="${escape(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${escape(label)}</option>`).join('');
 const exerciseOptions = () => state.exercises.filter(item => !item.archived).map(item => [item.id, item.name]);
 const heading = (title, content = '') => `<header class="heading"><h1>${title}</h1>${content}</header>`;
-const qty = (session) => session.rows.reduce((sum, row) => sum + row.logs.filter(set => set.type !== 'warmup').length, 0);
+const qty = (session) => session.rows.reduce((sum, row) => sum + workCount(row), 0);
 const nullableNumber = value => value === '' || value == null ? null : Number(value);
 const duration = session => Math.round((session.ended - session.started) / 60000);
 const dates = new Intl.DateTimeFormat('ko-KR', {year:'numeric',month:'long',day:'numeric',weekday:'long'});
@@ -74,7 +75,7 @@ function home() {
   return heading('운동 대시보드', `<span class="muted">${escape(dates.format(today))}</span>`) +
     `<section class="panel hero"><p class="eyebrow muted">${current ? '진행 중인 운동' : '오늘의 일정'}</p>
     <h2>${escape(current?.name ?? scheduled?.name ?? '휴식일')}</h2>
-    <p class="muted">${current ? `작업세트 ${qty(current)}개 기록됨` : scheduled
+    <p class="muted">${current ? `본운동 세트 ${qty(current)}개 기록됨` : scheduled
       ? `${scheduled.rows.length}개 종목 · ${scheduled.rows.reduce((sum, row) => sum + row.sets, 0)}세트 예정`
       : '다른 루틴을 선택하거나 자유 운동을 시작할 수 있어요.'}</p>
     <div class="row">${current ? link('진행 중인 운동 이어하기','workout','primary') : scheduled
@@ -83,8 +84,23 @@ function home() {
       ((a.day ?? 11) + 2) % 7 - ((b.day ?? 11) + 2) % 7).map(routine =>
       `<a class="panel day ${routine.day === today.getDay() ? 'now' : ''}" href="#routines/${escape(routine.id)}">
       <small>${routine.day == null ? '요일 미지정' : DAYS[routine.day] + '요일'}</small><strong>${escape(routine.name)}</strong></a>`).join('')}</div></section>
-    <div class="grid"><section class="panel stack"><h2>이번 운동 주간</h2><p>${week.length}회 운동 · 작업세트 ${week.reduce((sum, item) => sum + qty(item), 0)}개</p><small>금요일 기준</small></section>
+    <div class="grid"><section class="panel stack"><h2>이번 운동 주간</h2><p>${week.length}회 운동 · 본운동 세트 ${week.reduce((sum, item) => sum + qty(item), 0)}개</p><small>금요일 기준</small></section>
     <section class="panel stack"><h2>최근 운동</h2><p>${completed[0] ? escape(completed[0].date + ' · ' + completed[0].name) : '아직 완료한 운동이 없어요.'}</p>${link('운동일지 보기','journal')}</section></div>`;
+}
+
+function sourceLink(label, url, classes = '') {
+  return `<a class="${classes}" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)}</a>`;
+}
+
+function guideCard(exercise) {
+  const guide = exerciseGuide(exercise.id);
+  if (!guide && !exercise.guide?.trim() && !exercise.notes?.trim()) return '';
+  return `<details class="panel"><summary>운동 방법 · 주의사항</summary><div class="stack">
+    ${guide ? `<p class="muted">${escape(exercise.equipment?.trim() || guide.gear)} · ${escape(guide.muscles.join('·'))}</p>` : ''}
+    <p>${escape(exercise.guide?.trim() || guide?.steps || '')}</p>
+    <p>${escape(exercise.notes?.trim() || guide?.caution || '')}</p>
+    ${guide ? `<div class="row">${guide.links.map(([label,url]) => sourceLink(label,url,'button')).join('')}</div>
+    <small>시범을 열려면 인터넷이 필요합니다. 통증이나 이상 증상이 생기면 동작을 중단하세요.</small>` : ''}</div></details>`;
 }
 
 const setLine = set => `${set.type === 'warmup' ? '워밍업 · ' : ''}${set.weight == null ? '' : set.weight + 'kg · '}${set.reps}회 · RIR ${set.rir ?? '—'}`;
@@ -94,8 +110,12 @@ function setForm(row, set = null) {
   return `<form class="stack" data-form="${set ? 'edit-set' : 'set'}" data-row="${escape(row.id)}" data-set="${escape(set?.id)}">
     <div class="fields">${number(unit,'weight',values.weight ?? (set ? null : row.weight),0,999,.001)}
     ${number(row.exercise.unilateral ? '한쪽 반복' : '반복','reps',values.reps,1,999)}
-    ${number('RIR','rir',values.rir,0,30)}
-    <label>세트 구분<select name="type">${options([['work','작업세트'],['warmup','워밍업']],values.type ?? 'work')}</select></label></div>
+    ${number('남은 반복 (RIR)','rir',values.rir,0,30)}
+    <label>세트 구분<select name="type">${options([['work','본운동'],['warmup','준비운동']],values.type ?? 'work')}</select></label></div>
+    ${set ? '' : `<details><summary>본운동 세트와 RIR이란?</summary>
+    <p>본운동 세트는 몸을 풀기 위한 준비운동 이후 실제 운동으로 기록하는 세트입니다.</p>
+    <p>RIR은 같은 자세로 몇 번 더 할 수 있었을지에 대한 추정입니다. 12회를 끝내고 2회 더 할 수 있을 것 같으면 2를 적으세요. 잘 모르겠으면 비워두세요.</p>
+    ${sourceLink('RIR 참고 연구',rirReference,'text-link')}</details>`}
     <button class="${set ? '' : 'primary complete'}">${set ? '세트 수정 저장' : '세트 완료'}</button></form>`;
 }
 function workout() {
@@ -106,7 +126,7 @@ function workout() {
   const row = session.rows.find(item => item.id === selectedRow) ?? session.rows[0];
 
   return heading(escape(session.name), `<div class="row">${button('운동 종료','finish','','primary')}</div>`) +
-    `<section class="panel stack"><div class="row between"><strong>${escape(session.date)} · 작업세트 ${qty(session)}개</strong>
+    `<section class="panel stack"><div class="row between"><strong>${escape(session.date)} · 본운동 세트 ${qty(session)}개</strong>
     <span id="timer" class="timer" aria-label="휴식 타이머"></span>${session.restUntil ? button('타이머 끄기','stop-rest') : ''}</div>
     <form data-form="session" class="fields">${number('운동 전 피로도 (1~10)','fatigue',session.fatigue,1,10)}
     ${text('운동 메모','note',session.note,true)}${check('운동 중 통증·이상 증상','pain',session.pain)}</form>
@@ -115,14 +135,22 @@ function workout() {
       ? session.rows.map(item => [item.id, item.exercise.name]) : [['','종목을 먼저 추가하세요']],row?.id)}</select></label>
     ${session.routineId ? '' : `<form data-form="free-exercise" class="fields"><label>종목 추가<select name="exercise">${options(exerciseOptions())}</select></label><button>추가</button></form>`}</section>
     ${row ? `<div class="grid"><section class="panel stack"><h2>${escape(row.exercise.name)}</h2>
-    <p class="muted">작업세트 ${row.logs.filter(set => set.type === 'work').length} / ${row.sets}${row.min ? ` · 목표 ${row.min}~${row.max}회` : ''}
-    ${row.exercise.unilateral ? ' · 한쪽 기준' : ''}</p>
+    <div class="fields set-overview"><div><small>루틴 기준</small><strong>${session.routineId ? row.sets + '세트' : '자유 운동'}</strong></div>
+    <div><small>오늘 계획</small><strong>${plannedSets(row)}세트</strong></div>
+    <div><small>실제 완료 · 본운동</small><strong>${workCount(row)}세트</strong></div></div>
+    ${row.min || row.exercise.unilateral ? `<p class="muted">${[row.min ? `목표 ${row.min}~${row.max}회` : '',row.exercise.unilateral ? '한쪽 기준' : ''].filter(Boolean).join(' · ')}</p>` : ''}
+    <details><summary>오늘 계획 변경 · 세트 수만 기록</summary>
+    <form data-form="session-volume" data-row="${escape(row.id)}" class="stack">
+    <div class="fields">${number('오늘 계획 세트','plannedSets',plannedSets(row),0,50)}
+    ${number('상세 기록 없이 추가로 완료한 세트','unloggedSets',row.unloggedSets ?? 0,0,50)}</div>
+    <p class="muted">계획은 참고용입니다. 예를 들어 4세트가 계획이어도 3세트에서 마칠 수 있어요. 이미 세트 완료로 입력한 세트는 추가 숫자에 넣지 마세요.</p>
+    <button>오늘 기록에 반영</button></form></details>
     <form data-form="row-context" data-row="${escape(row.id)}" class="fields">${text('동작 조건 (예: 밴드 보조)','condition',row.condition,true)}
     ${check('이 종목 통증','pain',row.pain)}</form>
     ${row.pain ? '<p class="danger" role="alert">이 종목을 중단하세요.</p>' : ''}
     ${setForm(row)}${row.logs.map((set,index) => `<details class="list-item"><summary>${index + 1}세트 · ${setLine(set)}</summary>
     ${setForm(row,set)}${button('세트 삭제','delete-set',row.id + ':' + set.id,'danger')}</details>`).join('')}</section>
-    <div id="workout-context" class="stack">${workoutContext(session,row)}</div></div>` : ''}`;
+    <div class="stack">${guideCard(row.exercise)}<div id="workout-context" class="stack">${workoutContext(session,row)}</div></div></div>` : ''}`;
 }
 
 function workoutContext(session,row) {
@@ -157,14 +185,14 @@ function exercises() {
   const exercise = state.exercises.find(item => item.id === selectedExercise && !item.archived);
   return heading('운동 종목',button('새 종목','new-exercise','','primary')) +
     `<section class="panel stack"><label>종목 선택<select data-select="exercise">${options([['','종목을 선택하세요'],...exerciseOptions()],exercise?.id ?? '')}</select></label>
-    ${exercise ? `<form data-form="exercise" data-key="${escape(exercise.id)}" class="stack">
+    ${exercise ? `${guideCard(exercise)}<form data-form="exercise" data-key="${escape(exercise.id)}" class="stack">
     <div class="fields">${text('한국어 이름','name',exercise.name)}${text('영어 이름','english',exercise.english,true)}
     <label>운동 방식<select name="method">${options(Object.entries(METHODS),exercise.method)}</select></label>
     ${text('주요 근육','primary',exercise.primary,true)}${text('보조 근육','secondary',exercise.secondary,true)}
     ${text('장비','equipment',exercise.equipment,true)}</div>
     <div class="fields">${check('한쪽 기준 기록','unilateral',exercise.unilateral)}${check('자동 증량 제한','restricted',exercise.restricted)}</div>
-    <label>운동 방법<textarea name="guide" maxlength="4000">${escape(exercise.guide)}</textarea></label>
-    <label>주의사항<textarea name="notes" maxlength="4000">${escape(exercise.notes)}</textarea></label>
+    <label>운동 방법<textarea name="guide" maxlength="4000">${escape(exercise.guide?.trim() || exerciseGuide(exercise.id)?.steps)}</textarea></label>
+    <label>주의사항<textarea name="notes" maxlength="4000">${escape(exercise.notes?.trim() || exerciseGuide(exercise.id)?.caution)}</textarea></label>
     <div class="row"><button class="primary">종목 저장</button>${button('종목 보관 처리','archive-exercise',exercise.id,'danger')}</div></form>` : ''}</section>`;
 }
 
@@ -178,6 +206,7 @@ function journal() {
     <p class="muted">${escape(session.date)} · ${duration(session)}분 · 피로도 ${session.fatigue ?? '—'}</p>
     ${session.note ? `<p>${escape(session.note)}</p>` : ''}${session.pain ? '<p class="danger">통증 기록 있음</p>' : ''}
     ${session.rows.map(row => `<div class="list-item stack"><h3>${escape(row.exercise.name)}</h3>
+    <p class="muted">오늘 계획 ${plannedSets(row)}세트 · 실제 완료 ${workCount(row)}세트${row.unloggedSets ? ` · 세트 수만 기록 ${row.unloggedSets}개` : ''}</p>
     ${row.logs.map((set,index) => `<details><summary>${index + 1}세트 · ${setLine(set)}</summary>
     ${setForm(row,set)}${button('세트 삭제','delete-set',row.id + ':' + set.id,'danger')}</details>`).join('')}</div>`).join('')}
     ${button('운동 삭제','delete-session',session.id,'danger')}</section>` : ''}</div>`;
@@ -190,15 +219,25 @@ function analysis() {
   const today = new Date();
   const month = history.filter(item => item.date.startsWith(dateKey(today).slice(0,7)));
   const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (today.getDay() + 2) % 7);
-  const weekly = history.filter(item => item.date >= dateKey(weekStart) && item.date <= dateKey(today));
+  const weekly = state.sessions.filter(item => item.date >= dateKey(weekStart) && item.date <= dateKey(today));
+  const muscleSets = weeklyMuscleSets(state.routines,weekly);
   const sessions = history.flatMap(item => item.rows.filter(row => row.exerciseId === exercise?.id)
     .map(row => ({ item, row, sets: row.logs.filter(set => set.type === 'work') }))).filter(item => item.sets.length)
     .toSorted((a,b) => a.item.started - b.item.started);
   const conditions = [...new Set(sessions.map(item => item.row.condition))];
-  return heading('성장 분석') + `<div class="grid"><section class="panel stack"><h2>이번 주</h2><p>${weekly.length}회 · 작업세트 ${weekly.reduce((sum,item) => sum+qty(item),0)}개</p></section>
+  return heading('성장 분석') + `<div class="grid"><section class="panel stack"><h2>이번 주</h2><p>${weekly.filter(item => item.ended).length}회 완료 · 본운동 세트 ${weekly.reduce((sum,item) => sum+qty(item),0)}개</p></section>
     <section class="panel stack"><h2>이번 달</h2><p>${month.length}회 · ${month.reduce((sum,item) => sum+duration(item),0)}분</p></section></div>
+    <section class="panel stack"><h2>근육별 주간 세트</h2>
+    <p class="muted">${dateKey(weekStart)}부터 금~목 기준 · 주동근만 집계 · 준비운동 제외</p>
+    <table class="volume-table"><thead><tr><th scope="col">근육</th><th scope="col">루틴 계획</th><th scope="col">실제 완료</th></tr></thead>
+    <tbody>${muscleSets.length ? muscleSets.map(item => `<tr><th scope="row">${escape(item.muscle)}</th>
+    <td>${item.planned}세트</td><td>${item.actual}세트</td></tr>`).join('') : '<tr><td colspan="3">아직 집계할 기록이 없어요.</td></tr>'}</tbody></table>
+    <details><summary>근육별 주간 10세트는 무슨 뜻인가요?</summary>
+    <p>ACSM 2026 자료에서 근육을 키우려는 건강한 성인은 근육군당 주 10세트 이상에서 더 큰 근비대가 관찰됐습니다. 개인별 최소 의무량은 아니며, 통증과 회복 상태를 우선하세요.</p>
+    <p>이 표는 앱의 종목별 주동근 기준입니다. 주동근이 두 곳인 운동은 양쪽 근육 항목에 각각 포함되고, 보조근은 제외됩니다. 미분류 종목은 별도로 표시합니다.</p>
+    ${sourceLink('ACSM 2026 저항운동 입장문',volumeReference,'text-link')}</details></section>
     <section class="panel stack"><label>종목별 추세<select data-select="analysis">${options([['','종목을 선택하세요'],...exercises],analysisExercise ?? '')}</select></label>
-    ${exercise && !conditions.length ? '<p>비교할 작업세트가 없어요.</p>' : ''}
+    ${exercise && !conditions.length ? '<p>비교할 본운동 세트가 없어요.</p>' : ''}
     ${conditions.map(condition => {
       const comparable = sessions.filter(item => item.row.condition === condition);
       const best = Math.max(...comparable.flatMap(item => item.sets.map(set => set.reps)));
@@ -390,6 +429,11 @@ function saveSet(form, fields) {
 const forms = {
   set: saveSet,
   'edit-set':saveSet,
+  'session-volume':(form,fields) => change(data => {
+    const row = findRow(data,form.dataset.row);
+    row.plannedSets = nullableNumber(fields.plannedSets) ?? row.sets;
+    row.unloggedSets = nullableNumber(fields.unloggedSets) ?? 0;
+  },{message:'오늘 세트 기록을 반영했습니다.'}),
   routine:(form,fields) => change(data => {
     const routine = data.routines.find(item => item.id === form.dataset.key);
     const day = nullableNumber(fields.day);
