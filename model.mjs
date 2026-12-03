@@ -32,7 +32,7 @@ export const fresh = () => ({
     })),
   })),
   sessions: [], activeId: null,
-  settings: { theme: 'dark', rest: 120, fatigue: 8, rir: 2, repeats: 2, increase: false, increment: null },
+  settings: { theme: 'dark', rest: 120, restSound: true, fatigue: 8, rir: 2, repeats: 2, increase: false, increment: null },
 });
 
 export const plannedSets = row => row.plannedSets ?? row.sets;

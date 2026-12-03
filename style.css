@@ -76,3 +76,4 @@ strong { overflow-wrap:anywhere }
 .volume-table th,.volume-table td { padding:.55rem .35rem; border-bottom:1px solid var(--line); text-align:left }
 .volume-table td,.volume-table th:not(:first-child) { text-align:right }
 .text-link { text-decoration:underline; text-underline-offset:.2em }
+.timer[data-complete] { color:var(--ink); background:var(--accent); padding:.2rem .55rem; border-radius:8px }

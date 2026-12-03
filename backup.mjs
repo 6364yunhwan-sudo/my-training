@@ -44,7 +44,7 @@ function workout(item) {
 function settings(item) {
   return isRecord(item) && ['dark','light'].includes(item.theme) && integer(item.rest,0,1800) &&
     integer(item.fatigue,1,10) && integer(item.rir,1,10) && integer(item.repeats,2,5) &&
-    bool(item.increase) && optional(item.increment,value => decimal(value,0,50));
+    bool(item.increase) && (item.restSound === undefined || bool(item.restSound)) && optional(item.increment,value => decimal(value,0,50));
 }
 export async function readBackup(file) {
   if (!file || file.size > 25 * 1024 ** 2) throw new Error('25MB 이하의 백업 JSON 파일을 선택해 주세요.');

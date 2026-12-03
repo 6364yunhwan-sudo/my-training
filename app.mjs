@@ -42,6 +42,8 @@ let analysisExercise;
 let pending = Promise.resolve();
 let updateWorker;
 let timer;
+let restAudio;
+let notifiedRestUntil = 0;
 let messageTimer;
 
 function announce(message, error = false) {
@@ -260,6 +262,9 @@ function settings() {
     ${number('휴식 (초)','rest',config.rest,0,1800)}${number('높은 피로 기준','fatigue',config.fatigue,1,10)}
     ${number('증량 검토 최소 RIR','rir',config.rir,1,10)}${number('증량 확인 세션 수','repeats',config.repeats,2,5)}
     ${number('덤벨 최소 증량 (한 손 kg)','increment',config.increment,0,50,.001)}</div>
+    <div class="row">${check('휴식 종료음','restSound',config.restSound !== false)}
+    ${button('종료음 미리 듣기','preview-rest-sound')}</div>
+    <small>미디어 음량을 사용합니다. 화면 잠금이나 다른 앱 사용 중에는 소리가 나지 않을 수 있습니다.</small>
     ${check('제한 없는 덤벨 종목에 증량 제안 허용','increase',config.increase)}
     <p class="muted">통증 기록과 종목별 증량 제한을 우선합니다. 제안으로 루틴을 자동 수정하지 않습니다.</p><button class="primary">설정 저장</button></form></section>
     <section class="panel stack"><h2>데이터 백업</h2><p>브라우저 데이터를 삭제하면 기록이 사라질 수 있습니다. 내려받은 백업을 기기 밖에도 보관하세요.</p>
@@ -279,12 +284,48 @@ function render() {
   main.innerHTML = `<div class="page">${renderers[page]()}</div>`;
   updateTimer();
 }
+async function prepareRestSound() {
+  try {
+    restAudio ??= new AudioContext();
+    if (restAudio.state !== 'running') await restAudio.resume();
+  } catch {
+    // The countdown still works when the browser blocks or cannot play audio.
+  }
+}
+
+function playRestSound() {
+  if (restAudio?.state !== 'running') return false;
+  const start = restAudio.currentTime;
+  [660,880].forEach((frequency,index) => {
+    const tone = restAudio.createOscillator();
+    const volume = restAudio.createGain();
+    const time = start + index * .22;
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0,time);
+    volume.gain.linearRampToValueAtTime(.14,time + .035);
+    volume.gain.exponentialRampToValueAtTime(.001,time + .18);
+    tone.connect(volume).connect(restAudio.destination);
+    tone.start(time);
+    tone.stop(time + .19);
+  });
+  return true;
+}
+
 function updateTimer() {
+  const until = active()?.restUntil;
+  const remaining = until ? until - Date.now() : 0;
+  const seconds = Math.max(0, Math.ceil(remaining / 1000));
+  const done = Boolean(until && !seconds);
+  if (done && notifiedRestUntil !== until) {
+    notifiedRestUntil = until;
+    if (remaining > -5000 && state.settings.restSound !== false) playRestSound();
+  }
   const element = document.querySelector('#timer');
   if (!element) return;
-  const until = active()?.restUntil;
-  const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-  element.textContent = !until ? '' : seconds ? `휴식 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}` : '휴식 완료';
+  const label = !until ? '' : done ? '휴식 완료' :
+    `휴식 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}`;
+  if (element.textContent !== label) element.textContent = label;
+  element.toggleAttribute('data-complete',done);
 }
 
 function targetRoutine(data) {
@@ -334,6 +375,9 @@ const actions = {
     },{ refresh:false }).then(() => {
       if (!active()) location.hash = 'journal';
     });
+  },
+  'preview-rest-sound': () => {
+    if (!playRestSound()) announce('종료음을 재생할 수 없습니다. 미디어 음량과 브라우저 설정을 확인해 주세요.',true);
   },
   'stop-rest': () => change(data => { data.sessions.find(item => item.id === data.activeId).restUntil = null; }),
   'delete-set': key => {
@@ -473,7 +517,7 @@ const forms = {
     }
     data.settings = { theme:fields.theme,rest:Number(fields.rest),fatigue:Number(fields.fatigue),
       rir:Number(fields.rir),repeats:Number(fields.repeats),increment:nullableNumber(fields.increment),
-      increase:fields.increase === 'on' };
+      increase:fields.increase === 'on',restSound:fields.restSound === 'on' };
   },{message:'설정을 저장했습니다.'}),
   import:async (_,fields) => {
     const imported = await readBackup(fields.backup);
@@ -486,6 +530,13 @@ const forms = {
 
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action]');
+  const action = target?.dataset.action;
+  if (action === 'preview-rest-sound' && !target.disabled) {
+    target.disabled = true;
+    prepareRestSound().then(actions[action]).finally(() => { target.disabled = false; });
+    return;
+  }
+  if (state && state.settings.restSound !== false && (active() || action === 'start')) prepareRestSound();
   if (!target || target.disabled) return;
   target.disabled = true;
   Promise.resolve().then(() => actions[target.dataset.action]?.(target.dataset.key))
@@ -496,6 +547,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const handler = forms[form.dataset.form];
   if (!handler) return;
+  if (form.dataset.form === 'set' && state.settings.restSound !== false) prepareRestSound();
   const submit = event.submitter;
   if (submit?.disabled) return;
   if (submit) submit.disabled = true;
@@ -543,13 +595,20 @@ try {
     state.revision = 1;
     try { await save(state,0); } catch { state = await load(); }
   }
+  const until = active()?.restUntil;
+  if (until && until <= Date.now()) notifiedRestUntil = until;
   render();
-  timer = setInterval(updateTimer,1000);
+  timer = setInterval(updateTimer,250);
 } catch {
   main.textContent = '기록 저장소를 열지 못했습니다. 브라우저 저장 공간과 설정을 확인하고 다시 열어 주세요.';
 }
 addEventListener('pagehide', () => clearInterval(timer));
-addEventListener('pageshow', event => { if (event.persisted) timer = setInterval(updateTimer,1000); });
+addEventListener('pageshow', event => {
+  if (event.persisted && state) {
+    updateTimer();
+    timer = setInterval(updateTimer,250);
+  }
+});
 
 if (state && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').then(registration => {
