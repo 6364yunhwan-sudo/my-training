@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101419">
+  <meta name="description" content="오프라인으로 운동 루틴과 작업세트를 기록하는 개인 운동 일지">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>MY TRAINING</title>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#home"><span class="brand-icon" aria-hidden="true">↗</span><span>MY TRAINING</span></a>
+      <nav id="navigation" aria-label="주 메뉴"></nav>
+      <p class="local-label"><span></span> 기기에 기록 저장</p>
+    </aside>
+    <main id="main" tabindex="-1"><p>기록을 불러오는 중입니다.</p></main>
+  </div>
+  <p id="notice" role="status" aria-live="polite" hidden></p>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
